@@ -1,0 +1,214 @@
+{% extends "base.html" %}
+{% block title %}NYC/NYS News Tracker{% endblock %}
+
+{% block content %}
+<div
+  x-data="tracker()"
+  x-init="init()"
+  class="max-w-4xl mx-auto px-4 py-6"
+>
+  <!-- Header -->
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-gray-900">NYC / NYS News Tracker</h1>
+    <p class="text-sm text-gray-500 mt-1">
+      Aggregating press releases and local news across city and state government.
+    </p>
+  </div>
+
+  <!-- AI Summary -->
+  <template x-if="summary">
+    <div class="bg-blue-50 border border-blue-100 rounded-lg p-4 mb-6">
+      <div class="flex items-start gap-2">
+        <span class="text-blue-400 text-xs font-semibold uppercase tracking-wide mt-0.5 shrink-0">Summary</span>
+        <p class="text-sm text-gray-700 leading-relaxed italic" x-text="summary"></p>
+      </div>
+    </div>
+  </template>
+
+  <!-- Source Filter Pills -->
+  <div class="flex flex-wrap gap-2 mb-4">
+    <template x-for="src in sources" :key="src.id">
+      <button
+        @click="toggleSource(src.id)"
+        :class="[
+          src.color,
+          isEnabled(src.id) ? 'opacity-100 ring-2 ring-offset-1 ring-gray-400' : 'opacity-40',
+          'px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer select-none'
+        ]"
+      >
+        <span x-text="src.label"></span>
+        <span class="ml-1 opacity-60" x-text="'(' + countFor(src.id) + ')'"></span>
+      </button>
+    </template>
+    <button
+      @click="enableAll()"
+      class="px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all cursor-pointer"
+    >All</button>
+    <button
+      @click="disableAll()"
+      class="px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all cursor-pointer"
+    >None</button>
+  </div>
+
+  <!-- Status Bar -->
+  <div class="flex items-center justify-between mb-4 text-xs text-gray-400">
+    <div class="flex items-center gap-3">
+      <span x-text="filteredCount() + ' articles'"></span>
+      <span x-show="errorSources().length > 0" class="text-red-400">
+        Failed: <span x-text="errorSources().join(', ')"></span>
+      </span>
+    </div>
+    <div class="flex items-center gap-3">
+      <span x-show="loading" class="text-blue-400">Refreshing...</span>
+      <span x-show="!loading" x-text="'Updated ' + updatedAgo()"></span>
+      <button
+        @click="refresh()"
+        :disabled="loading"
+        class="text-gray-400 hover:text-gray-600 disabled:opacity-40 cursor-pointer"
+        title="Refresh now"
+      >&#8635;</button>
+    </div>
+  </div>
+
+  <!-- Article Feed -->
+  <div class="divide-y divide-gray-100">
+    <template x-for="article in filteredArticles()" :key="article.id">
+      <div class="py-3 flex items-start gap-3">
+        <!-- Source badge -->
+        <span
+          :class="badgeColor(article.source_id)"
+          class="shrink-0 mt-0.5 px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap"
+          x-text="article.source_label"
+        ></span>
+        <!-- Title -->
+        <a
+          :href="article.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-sm text-gray-800 hover:text-blue-600 hover:underline leading-snug flex-1"
+          x-text="article.title"
+        ></a>
+        <!-- Date -->
+        <span class="shrink-0 text-xs text-gray-400 mt-0.5" x-text="relativeDate(article.published_at)"></span>
+      </div>
+    </template>
+
+    <div x-show="filteredArticles().length === 0 && !loading" class="py-12 text-center text-gray-400 text-sm">
+      No articles match the current filter.
+    </div>
+    <div x-show="loading && articles.length === 0" class="py-12 text-center text-gray-400 text-sm">
+      Loading...
+    </div>
+  </div>
+</div>
+
+<script>
+  const INITIAL_ARTICLES = {{ articles | tojson }};
+  const INITIAL_STATUSES = {{ source_statuses | tojson }};
+  const INITIAL_SUMMARY = {{ summary | tojson }};
+  const INITIAL_CACHED_AT = {{ cached_at | tojson }};
+  const ALL_SOURCES = {{ sources | tojson }};
+
+  const SOURCE_COLORS = {};
+  ALL_SOURCES.forEach(s => { SOURCE_COLORS[s.id] = s.color; });
+
+  function tracker() {
+    return {
+      articles: INITIAL_ARTICLES,
+      sourceStatuses: INITIAL_STATUSES,
+      summary: INITIAL_SUMMARY,
+      cachedAt: INITIAL_CACHED_AT,
+      sources: ALL_SOURCES,
+      enabledSources: new Set(ALL_SOURCES.map(s => s.id)),
+      loading: false,
+      refreshInterval: null,
+
+      init() {
+        // Auto-refresh every 5 minutes
+        this.refreshInterval = setInterval(() => this.refresh(), 5 * 60 * 1000);
+      },
+
+      toggleSource(id) {
+        if (this.enabledSources.has(id)) {
+          this.enabledSources.delete(id);
+        } else {
+          this.enabledSources.add(id);
+        }
+        this.enabledSources = new Set(this.enabledSources);
+      },
+
+      isEnabled(id) {
+        return this.enabledSources.has(id);
+      },
+
+      enableAll() {
+        this.enabledSources = new Set(ALL_SOURCES.map(s => s.id));
+      },
+
+      disableAll() {
+        this.enabledSources = new Set();
+      },
+
+      filteredArticles() {
+        return this.articles.filter(a => this.enabledSources.has(a.source_id));
+      },
+
+      filteredCount() {
+        return this.filteredArticles().length;
+      },
+
+      countFor(sourceId) {
+        return this.articles.filter(a => a.source_id === sourceId).length;
+      },
+
+      badgeColor(sourceId) {
+        return SOURCE_COLORS[sourceId] || "bg-gray-100 text-gray-700";
+      },
+
+      errorSources() {
+        return Object.entries(this.sourceStatuses)
+          .filter(([, s]) => !s.ok)
+          .map(([id]) => {
+            const src = ALL_SOURCES.find(s => s.id === id);
+            return src ? src.label : id;
+          });
+      },
+
+      updatedAgo() {
+        if (!this.cachedAt) return "";
+        const diff = Math.floor((Date.now() - new Date(this.cachedAt).getTime()) / 1000);
+        if (diff < 60) return "just now";
+        if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+        return Math.floor(diff / 3600) + "h ago";
+      },
+
+      relativeDate(isoStr) {
+        const d = new Date(isoStr);
+        const now = new Date();
+        const diff = Math.floor((now - d) / 1000);
+        if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+        if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+        const opts = { month: "short", day: "numeric" };
+        if (d.getFullYear() !== now.getFullYear()) opts.year = "numeric";
+        return d.toLocaleDateString("en-US", opts);
+      },
+
+      async refresh() {
+        this.loading = true;
+        try {
+          const resp = await fetch("/api/feed");
+          const data = await resp.json();
+          this.articles = data.articles;
+          this.sourceStatuses = data.source_statuses;
+          this.summary = data.summary;
+          this.cachedAt = data.cached_at;
+        } catch (e) {
+          console.error("Refresh failed:", e);
+        } finally {
+          this.loading = false;
+        }
+      },
+    };
+  }
+</script>
+{% endblock %}
