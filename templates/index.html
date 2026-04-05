@@ -26,34 +26,55 @@
   </template>
 
   <!-- Source Filter Pills -->
-  <div class="flex flex-wrap gap-2 mb-4">
+  <div class="flex flex-wrap gap-2 mb-3">
     <template x-for="src in sources" :key="src.id">
       <button
         @click="toggleSource(src.id)"
         :class="[
           src.color,
-          isEnabled(src.id) ? 'opacity-100 ring-2 ring-offset-1 ring-gray-400' : 'opacity-40',
+          isSourceEnabled(src.id) ? 'opacity-100 ring-2 ring-offset-1 ring-gray-400' : 'opacity-40',
           'px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer select-none'
         ]"
       >
         <span x-text="src.label"></span>
-        <span class="ml-1 opacity-60" x-text="'(' + countFor(src.id) + ')'"></span>
+        <span class="ml-1 opacity-60" x-text="'(' + countForSource(src.id) + ')'"></span>
+      </button>
+    </template>
+    <button @click="enableAllSources()" class="px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all cursor-pointer">All</button>
+    <button @click="disableAllSources()" class="px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all cursor-pointer">None</button>
+  </div>
+
+  <!-- Topic Filter Pills -->
+  <div class="flex flex-wrap gap-2 mb-4 pb-3 border-b border-gray-100">
+    <span class="text-xs text-gray-400 self-center mr-1">Topics:</span>
+    <template x-for="topic in topics" :key="topic.id">
+      <button
+        @click="toggleTopic(topic.id)"
+        :class="[
+          isTopicActive(topic.id)
+            ? topic.activeColor + ' ring-2 ring-offset-1 ring-gray-400'
+            : 'bg-white border border-gray-200 text-gray-500 hover:border-gray-400',
+          'px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer select-none'
+        ]"
+      >
+        <span x-text="topic.label"></span>
+        <span class="ml-1 opacity-60" x-text="'(' + countForTopic(topic.id) + ')'"></span>
       </button>
     </template>
     <button
-      @click="enableAll()"
-      class="px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all cursor-pointer"
-    >All</button>
-    <button
-      @click="disableAll()"
-      class="px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-all cursor-pointer"
-    >None</button>
+      x-show="activeTopics.size > 0"
+      @click="clearTopics()"
+      class="px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-500 hover:bg-gray-200 transition-all cursor-pointer"
+    >Clear</button>
   </div>
 
   <!-- Status Bar -->
   <div class="flex items-center justify-between mb-4 text-xs text-gray-400">
     <div class="flex items-center gap-3">
       <span x-text="filteredCount() + ' articles'"></span>
+      <span x-show="activeTopics.size > 0" class="text-indigo-500 font-medium">
+        Filtered by topic
+      </span>
       <span x-show="errorSources().length > 0" class="text-red-400">
         Failed: <span x-text="errorSources().join(', ')"></span>
       </span>
@@ -80,14 +101,29 @@
           class="shrink-0 mt-0.5 px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap"
           x-text="article.source_label"
         ></span>
-        <!-- Title -->
-        <a
-          :href="article.url"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-sm text-gray-800 hover:text-blue-600 hover:underline leading-snug flex-1"
-          x-text="article.title"
-        ></a>
+
+        <!-- Title + topic tags -->
+        <div class="flex-1 min-w-0">
+          <a
+            :href="article.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-sm text-gray-800 hover:text-blue-600 hover:underline leading-snug"
+            x-text="article.title"
+          ></a>
+          <!-- Topic tag dots -->
+          <div x-show="article.tags && article.tags.length > 0" class="flex gap-1 mt-1 flex-wrap">
+            <template x-for="tag in article.tags" :key="tag">
+              <span
+                :class="topicBadgeColor(tag)"
+                class="px-1.5 py-0.5 rounded text-xs font-medium cursor-pointer"
+                x-text="topicLabel(tag)"
+                @click="toggleTopic(tag)"
+              ></span>
+            </template>
+          </div>
+        </div>
+
         <!-- Date -->
         <span class="shrink-0 text-xs text-gray-400 mt-0.5" x-text="relativeDate(article.published_at)"></span>
       </div>
@@ -112,6 +148,36 @@
   const SOURCE_COLORS = {};
   ALL_SOURCES.forEach(s => { SOURCE_COLORS[s.id] = s.color; });
 
+  const ALL_TOPICS = [
+    {
+      id: "mental_health",
+      label: "Mental Health",
+      activeColor: "bg-purple-100 text-purple-800",
+      badgeColor: "bg-purple-50 text-purple-600",
+    },
+    {
+      id: "crisis_emergency",
+      label: "Crisis & Emergency",
+      activeColor: "bg-red-100 text-red-800",
+      badgeColor: "bg-red-50 text-red-600",
+    },
+    {
+      id: "housing_homelessness",
+      label: "Housing & Homelessness",
+      activeColor: "bg-amber-100 text-amber-800",
+      badgeColor: "bg-amber-50 text-amber-700",
+    },
+    {
+      id: "substance_use",
+      label: "Substance Use",
+      activeColor: "bg-teal-100 text-teal-800",
+      badgeColor: "bg-teal-50 text-teal-700",
+    },
+  ];
+
+  const TOPIC_MAP = {};
+  ALL_TOPICS.forEach(t => { TOPIC_MAP[t.id] = t; });
+
   function tracker() {
     return {
       articles: INITIAL_ARTICLES,
@@ -119,52 +185,64 @@
       summary: INITIAL_SUMMARY,
       cachedAt: INITIAL_CACHED_AT,
       sources: ALL_SOURCES,
+      topics: ALL_TOPICS,
       enabledSources: new Set(ALL_SOURCES.map(s => s.id)),
+      activeTopics: new Set(),   // empty = no topic filter
       loading: false,
-      refreshInterval: null,
 
       init() {
-        // Auto-refresh every 5 minutes
-        this.refreshInterval = setInterval(() => this.refresh(), 5 * 60 * 1000);
+        setInterval(() => this.refresh(), 5 * 60 * 1000);
       },
 
+      // ── Source filters ───────────────────────────────────────────────
       toggleSource(id) {
-        if (this.enabledSources.has(id)) {
-          this.enabledSources.delete(id);
-        } else {
-          this.enabledSources.add(id);
-        }
+        if (this.enabledSources.has(id)) this.enabledSources.delete(id);
+        else this.enabledSources.add(id);
         this.enabledSources = new Set(this.enabledSources);
       },
-
-      isEnabled(id) {
-        return this.enabledSources.has(id);
-      },
-
-      enableAll() {
-        this.enabledSources = new Set(ALL_SOURCES.map(s => s.id));
-      },
-
-      disableAll() {
-        this.enabledSources = new Set();
-      },
-
-      filteredArticles() {
-        return this.articles.filter(a => this.enabledSources.has(a.source_id));
-      },
-
-      filteredCount() {
-        return this.filteredArticles().length;
-      },
-
-      countFor(sourceId) {
+      isSourceEnabled(id) { return this.enabledSources.has(id); },
+      enableAllSources()  { this.enabledSources = new Set(ALL_SOURCES.map(s => s.id)); },
+      disableAllSources() { this.enabledSources = new Set(); },
+      countForSource(sourceId) {
         return this.articles.filter(a => a.source_id === sourceId).length;
       },
 
+      // ── Topic filters ────────────────────────────────────────────────
+      toggleTopic(id) {
+        if (this.activeTopics.has(id)) this.activeTopics.delete(id);
+        else this.activeTopics.add(id);
+        this.activeTopics = new Set(this.activeTopics);
+      },
+      isTopicActive(id) { return this.activeTopics.has(id); },
+      clearTopics()     { this.activeTopics = new Set(); },
+      countForTopic(topicId) {
+        return this.articles.filter(a =>
+          this.enabledSources.has(a.source_id) &&
+          a.tags && a.tags.includes(topicId)
+        ).length;
+      },
+
+      topicLabel(tagId) {
+        return TOPIC_MAP[tagId] ? TOPIC_MAP[tagId].label : tagId;
+      },
+      topicBadgeColor(tagId) {
+        return TOPIC_MAP[tagId] ? TOPIC_MAP[tagId].badgeColor : "bg-gray-100 text-gray-600";
+      },
+
+      // ── Combined filter ──────────────────────────────────────────────
+      filteredArticles() {
+        return this.articles.filter(a => {
+          if (!this.enabledSources.has(a.source_id)) return false;
+          if (this.activeTopics.size === 0) return true;  // no topic filter
+          return a.tags && a.tags.some(t => this.activeTopics.has(t));
+        });
+      },
+      filteredCount() { return this.filteredArticles().length; },
+
+      // ── Helpers ──────────────────────────────────────────────────────
       badgeColor(sourceId) {
         return SOURCE_COLORS[sourceId] || "bg-gray-100 text-gray-700";
       },
-
       errorSources() {
         return Object.entries(this.sourceStatuses)
           .filter(([, s]) => !s.ok)
@@ -173,7 +251,6 @@
             return src ? src.label : id;
           });
       },
-
       updatedAgo() {
         if (!this.cachedAt) return "";
         const diff = Math.floor((Date.now() - new Date(this.cachedAt).getTime()) / 1000);
@@ -181,7 +258,6 @@
         if (diff < 3600) return Math.floor(diff / 60) + "m ago";
         return Math.floor(diff / 3600) + "h ago";
       },
-
       relativeDate(isoStr) {
         const d = new Date(isoStr);
         const now = new Date();
@@ -193,6 +269,7 @@
         return d.toLocaleDateString("en-US", opts);
       },
 
+      // ── Refresh ──────────────────────────────────────────────────────
       async refresh() {
         this.loading = true;
         try {

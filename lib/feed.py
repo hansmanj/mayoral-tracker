@@ -4,6 +4,7 @@ from fetchers.mayor import fetch_mayor
 from fetchers.dhs import fetch_dhs
 from fetchers.omh import fetch_omh
 from fetchers.oasas import fetch_oasas
+from lib.tagger import tag_articles
 
 
 def fetch_all_sources() -> dict:
@@ -58,6 +59,11 @@ def fetch_all_sources() -> dict:
             unique.append(article)
 
     unique.sort(key=lambda a: a.published_at, reverse=True)
+
+    # Tag articles by topic using Claude API (best-effort, never breaks feed)
+    tags_map = tag_articles(unique)
+    for article in unique:
+        article.tags = tags_map.get(article.id, [])
 
     return {
         "articles": unique,

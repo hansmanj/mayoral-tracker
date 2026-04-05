@@ -11,6 +11,7 @@ class Article:
     title: str
     url: str
     published_at: datetime
+    tags: list = field(default_factory=list)  # e.g. ["mental_health", "housing"]
 
     def to_dict(self):
         return {
@@ -20,6 +21,7 @@ class Article:
             "title": self.title,
             "url": self.url,
             "published_at": self.published_at.isoformat(),
+            "tags": self.tags,
         }
 
 
